@@ -72,27 +72,38 @@ def _ffmpeg_load_file(filepath) -> tuple[np.ndarray, int]:
     return audio, sr
 
 # Register FFmpeg-based audio loader
-import vllm.multimodal.audio as _vllm_audio_module
-_OriginalAudioMediaIO = _vllm_audio_module.AudioMediaIO
+# AudioMediaIO location varies by vLLM version:
+#   vLLM <=0.14.x: vllm.multimodal.audio
+#   vLLM >=0.15.0: vllm.multimodal.utils
+import vllm.multimodal.utils as _vllm_utils_module
+try:
+    import vllm.multimodal.audio as _vllm_audio_module
+    _OriginalAudioMediaIO = getattr(_vllm_audio_module, "AudioMediaIO", None)
+except ImportError:
+    _vllm_audio_module = None
+    _OriginalAudioMediaIO = None
+
+if _OriginalAudioMediaIO is None:
+    _OriginalAudioMediaIO = _vllm_utils_module.AudioMediaIO
 
 class _PatchedAudioMediaIO(_OriginalAudioMediaIO):
     """AudioMediaIO implementation using FFmpeg for audio decoding."""
-    
-    def load_bytes(self, data: bytes) -> tuple[np.ndarray, int]:
+
+    def load_bytes(self, data: bytes) -> tuple[np.ndarray, float]:
         return _ffmpeg_load_bytes(data, media_type=None)
-    
-    def load_base64(self, media_type: str, data: str) -> tuple[np.ndarray, int]:
+
+    def load_base64(self, media_type: str, data: str) -> tuple[np.ndarray, float]:
         return _ffmpeg_load_bytes(base64.b64decode(data), media_type=media_type)
-    
-    def load_file(self, filepath) -> tuple[np.ndarray, int]:
+
+    def load_file(self, filepath) -> tuple[np.ndarray, float]:
         return _ffmpeg_load_file(filepath)
 
-# Replace globally
-_vllm_audio_module.AudioMediaIO = _PatchedAudioMediaIO
-
-# Also patch in utils module where it's imported
-import vllm.multimodal.utils as _vllm_utils_module
+# Replace globally in utils module (always present)
 _vllm_utils_module.AudioMediaIO = _PatchedAudioMediaIO
+
+# Also patch in audio module if it had AudioMediaIO (vLLM <=0.14.x)
+if _vllm_audio_module is not None and hasattr(_vllm_audio_module, "AudioMediaIO"):
+    _vllm_audio_module.AudioMediaIO = _PatchedAudioMediaIO
 
 # ============================================================================
 
@@ -121,7 +132,13 @@ from vllm.multimodal.processing import (
     PromptUpdate,
     PromptUpdateDetails,
 )
-from vllm.multimodal.profiling import BaseDummyInputsBuilder, ProcessorInputs
+# BaseDummyInputsBuilder/ProcessorInputs location varies by vLLM version:
+#   vLLM <=0.14.x: vllm.multimodal.profiling
+#   vLLM >=0.15.0: vllm.multimodal.processing
+try:
+    from vllm.multimodal.profiling import BaseDummyInputsBuilder, ProcessorInputs
+except ImportError:
+    from vllm.multimodal.processing import BaseDummyInputsBuilder, ProcessorInputs
 
 # Import VibeVoice components
 from vibevoice.modular.modular_vibevoice_tokenizer import (

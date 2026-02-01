@@ -176,3 +176,10 @@ tags
 exp
 .gradio/
 experimental_voices
+
+
+*mp3
+*json
+*txt
+*wav
+*qta
